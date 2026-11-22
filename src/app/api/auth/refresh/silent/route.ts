@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
+import { publicOrigin } from "@/lib/public-origin";
 import {
   rotateRefreshToken,
   signAccessToken,
@@ -23,8 +24,9 @@ export async function GET(req: NextRequest) {
   // Only ever redirect to a path on this origin — never an absolute URL, or
   // this becomes an open redirect.
   const safePath = to.startsWith("/") && !to.startsWith("//") ? to : "/dashboard";
-  const destination = new URL(safePath, req.nextUrl.origin);
-  const loginUrl = new URL("/login", req.nextUrl.origin);
+  const origin = publicOrigin(req);
+  const destination = new URL(safePath, origin);
+  const loginUrl = new URL("/login", origin);
   loginUrl.searchParams.set("from", safePath);
 
   const jar = await cookies();
