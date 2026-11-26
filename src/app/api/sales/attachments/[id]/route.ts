@@ -40,7 +40,7 @@ async function loadAttachment(id: string) {
 async function requireVisibleParent(user: SessionUser, leadId: string) {
   const lead = await db.lead.findFirst({
     where: { id: leadId, ...leadVisibilityFilter(user) },
-    select: { id: true, ownerId: true, createdById: true },
+    select: { id: true, ownerId: true, createdById: true, sourcedById: true },
   });
   if (!lead) throw new ApiError(404, "Attachment not found.");
   return lead;

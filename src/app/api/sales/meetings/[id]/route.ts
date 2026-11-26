@@ -19,7 +19,7 @@ async function loadMeeting(user: SessionUser, id: string) {
     include: {
       lead: {
         select: {
-          id: true, code: true, companyName: true, ownerId: true, createdById: true, stage: true,
+          id: true, code: true, companyName: true, ownerId: true, createdById: true, sourcedById: true, stage: true,
         },
       },
       organizer: userPick,

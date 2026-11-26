@@ -134,7 +134,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       where: { id, ...visibility },
       select: {
         id: true, code: true, companyName: true, stage: true, ownerId: true,
-        createdById: true, probability: true, wonAt: true, lostAt: true,
+        createdById: true, sourcedById: true, probability: true, wonAt: true, lostAt: true,
         estimatedValue: true, convertedClientId: true,
         // Needed to tell "moved the date" from "resubmitted the same date".
         expectedCloseDate: true, nextFollowUpAt: true,

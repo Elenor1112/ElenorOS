@@ -34,7 +34,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       select: {
         id: true, code: true, companyName: true, brandName: true, industry: true,
         website: true, contactPerson: true, jobTitle: true, phone: true, email: true,
-        ownerId: true, createdById: true, stage: true,
+        ownerId: true, createdById: true, sourcedById: true, stage: true,
       },
     });
     if (!lead) throw new ApiError(404, "Lead not found.");

@@ -31,8 +31,16 @@ export function leadVisibilityFilter(user: SessionUser): Prisma.LeadWhereInput |
       return undefined;
     case "own":
       // Creator is included alongside owner so a member who logs a lead does not
-      // lose sight of it the moment a manager reassigns ownership.
-      return { OR: [{ ownerId: scope.userId }, { createdById: scope.userId }] };
+      // lose sight of it the moment a manager reassigns ownership. The helper
+      // (sourcedBy, "got the number") works the deal with the owner, so they
+      // see it too.
+      return {
+        OR: [
+          { ownerId: scope.userId },
+          { sourcedById: scope.userId },
+          { createdById: scope.userId },
+        ],
+      };
     case "converted":
       // Account Management sees the history only once the deal is closed.
       return { convertedClientId: { not: null } };
@@ -87,6 +95,7 @@ export async function requireVisibleLead(user: SessionUser, leadId: string) {
       companyName: true,
       stage: true,
       ownerId: true,
+      sourcedById: true,
       createdById: true,
       convertedClientId: true,
       probability: true,
@@ -106,7 +115,7 @@ export async function requireVisibleLead(user: SessionUser, leadId: string) {
  */
 export function assertCanEditLead(
   user: SessionUser,
-  lead: { ownerId: string | null; createdById: string },
+  lead: { ownerId: string | null; sourcedById: string | null; createdById: string },
   permission: "Sales.LeadEdit" | "Sales.ChangeStage" | "Sales.MeetingManage" |
     "Sales.DiscoverySubmit" | "Sales.FeedbackSubmit" | "Sales.ProposalManage" = "Sales.LeadEdit"
 ) {
@@ -114,7 +123,8 @@ export function assertCanEditLead(
   if (!can(user, permission)) throw new ApiError(403, `Missing permission: ${permission}`);
   // Holders of Sales.ViewAll (the manager) may edit anything they can see.
   if (can(user, "Sales.ViewAll")) return;
-  const isOwn = lead.ownerId === user.id || lead.createdById === user.id;
+  const isOwn =
+    lead.ownerId === user.id || lead.sourcedById === user.id || lead.createdById === user.id;
   if (!isOwn) throw new ApiError(403, "You can only work on leads assigned to you.");
 }
 

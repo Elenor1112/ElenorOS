@@ -43,7 +43,8 @@ export async function GET(req: NextRequest) {
     // visibility OR — the same composition rule the tasks route uses.
     const and: Prisma.LeadWhereInput[] = [];
     if (visibility) and.push(visibility);
-    if (mine) and.push({ ownerId: user.id });
+    // "Mine" covers leads I own and leads I'm the helper on.
+    if (mine) and.push({ OR: [{ ownerId: user.id }, { sourcedById: user.id }] });
     if (q) {
       and.push({
         OR: [

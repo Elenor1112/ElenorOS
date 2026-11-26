@@ -1451,7 +1451,8 @@ model Lead {
   owner   User?   @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
 
   /// Who got the number. Credit only: the owner above is the one who called
-  /// the client and works the deal, and visibility follows the owner alone.
+  /// the client and works the deal. The helper still sees and can work the
+  /// lead alongside the owner (see leadVisibilityFilter in lib/sales.ts).
   sourcedById String?
   sourcedBy   User?   @relation("LeadSourcedBy", fields: [sourcedById], references: [id], onDelete: SetNull)
 

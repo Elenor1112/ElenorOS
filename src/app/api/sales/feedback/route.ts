@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
     const lead = await db.lead.findFirst({
       where: { id: data.leadId, ...leadVisibilityFilter(user) },
       select: {
-        id: true, code: true, companyName: true, ownerId: true, createdById: true,
+        id: true, code: true, companyName: true, ownerId: true, createdById: true, sourcedById: true,
         stage: true, probability: true,
       },
     });

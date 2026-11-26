@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
 
     const lead = await db.lead.findFirst({
       where: { id: data.leadId, ...leadVisibilityFilter(user) },
-      select: { id: true, code: true, companyName: true, ownerId: true, createdById: true },
+      select: { id: true, code: true, companyName: true, ownerId: true, createdById: true, sourcedById: true },
     });
     if (!lead) throw new ApiError(404, "Lead not found.");
     assertCanEditLead(user, lead, "Sales.LeadEdit");

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requireUser, toErrorResponse } from "@/lib/api";
 import {
@@ -26,7 +27,9 @@ export async function GET() {
     const todayStart = companyDayStart(0, now);
     const tomorrowStart = companyDayStart(1, now);
 
-    const mine = { ownerId: user.id };
+    // Leads I own or help on (sourcedBy). Performance below stays owner-only:
+    // the helper sees and works the lead, but the win is credited to the owner.
+    const mine: Prisma.LeadWhereInput = { OR: [{ ownerId: user.id }, { sourcedById: user.id }] };
 
     const [
       performance, trend, funnel,

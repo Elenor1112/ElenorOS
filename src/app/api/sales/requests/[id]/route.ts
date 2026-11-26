@@ -15,7 +15,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
 
     const request = await db.leadRequest.findFirst({
       where: { id, ...(visibility ? { lead: visibility } : {}) },
-      include: { lead: { select: { id: true, ownerId: true, createdById: true } } },
+      include: { lead: { select: { id: true, ownerId: true, createdById: true, sourcedById: true } } },
     });
     if (!request) throw new ApiError(404, "Request not found.");
     assertCanEditLead(user, request.lead, "Sales.LeadEdit");
