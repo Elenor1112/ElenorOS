@@ -3,10 +3,10 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import {
-  Plus, Search, LayoutGrid, Table2, Trash2, Pencil, Mail, Phone, Globe, MapPin,
+  Plus, Search, LayoutGrid, Table2, Trash2, Pencil, Mail, Phone, Globe, MapPin, UserCheck, X,
 } from "lucide-react";
 import { apiGet, apiSend } from "@/lib/fetcher";
 import { Button } from "@/components/ui/button";
@@ -95,6 +95,56 @@ export function LeadsClient() {
 
   const canCreate = can("Sales.LeadCreate");
 
+  // ── Bulk reassignment (Sales.Assign holders: PR & Sales Manager, admins) ──
+  const canBulkAssign = Boolean(meta?.permissions.canAssign) && meta?.scope === "all";
+  const [selected, setSelected] = React.useState<Set<string>>(() => new Set());
+  const [assignTo, setAssignTo] = React.useState("");
+
+  // Keep the selection to leads still on screen, so changing a filter never
+  // leaves hidden leads selected.
+  React.useEffect(() => {
+    setSelected((prev) => {
+      if (!prev.size) return prev;
+      const visible = new Set(leads.map((l) => l.id));
+      const next = new Set([...prev].filter((id) => visible.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [leads]);
+
+  const toggle = React.useCallback((id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const allSelected = leads.length > 0 && selected.size === leads.length;
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(leads.map((l) => l.id)));
+
+  const bulkAssign = useMutation({
+    mutationFn: () =>
+      apiSend<{ assigned: number; message?: string }>("/api/sales/leads/bulk-assign", "POST", {
+        leadIds: [...selected],
+        ownerId: assignTo,
+      }),
+    onSuccess: (res) => {
+      toast.success(res?.message ?? "Leads assigned");
+      setSelected(new Set());
+      setAssignTo("");
+      qc.invalidateQueries({ queryKey: ["sales-leads"] });
+      qc.invalidateQueries({ queryKey: ["sales-dashboard"] });
+      // Owner counts in the filter (inactive owners) come from meta.
+      qc.invalidateQueries({ queryKey: ["sales-meta"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const ownerLabel = (id: string) => {
+    const p = meta?.salespeople.find((x) => x.id === id) ?? meta?.formerOwners?.find((x) => x.id === id);
+    return p ? `${p.firstName} ${p.lastName}` : "";
+  };
+
   return (
     <div>
       {/* toolbar */}
@@ -149,9 +199,20 @@ export function LeadsClient() {
         {meta?.scope === "all" && (
           <Select value={owner} onChange={(e) => setOwner(e.target.value)} className="w-44">
             <option value="">Any owner</option>
-            {meta.salespeople.map((p) => (
-              <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>
-            ))}
+            <optgroup label="Active">
+              {meta.salespeople.map((p) => (
+                <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>
+              ))}
+            </optgroup>
+            {meta.formerOwners?.length > 0 && (
+              <optgroup label="Inactive">
+                {meta.formerOwners.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.firstName} {p.lastName} (inactive · {p.leadCount})
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </Select>
         )}
 
@@ -171,6 +232,31 @@ export function LeadsClient() {
           >
             Clear
           </button>
+        </div>
+      )}
+
+      {/* bulk-selection header */}
+      {canBulkAssign && !isLoading && leads.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <label className="flex min-h-11 cursor-pointer select-none items-center gap-2.5 sm:min-h-0">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              ref={(el) => {
+                if (el) el.indeterminate = selected.size > 0 && !allSelected;
+              }}
+              onChange={toggleAll}
+              className="size-[18px] cursor-pointer accent-primary"
+            />
+            <span className="font-medium">
+              {allSelected ? "Deselect all" : `Select all ${leads.length}`}
+            </span>
+          </label>
+          {owner && ownerLabel(owner) && (
+            <span className="text-muted-foreground">
+              Showing leads owned by <span className="font-medium text-foreground">{ownerLabel(owner)}</span>
+            </span>
+          )}
         </div>
       )}
 
@@ -211,12 +297,22 @@ export function LeadsClient() {
                 onDelete={() => setDeleting(lead)}
                 canEdit={can("Sales.LeadEdit")}
                 canDelete={can("Sales.LeadDelete")}
+                selectable={canBulkAssign}
+                selected={selected.has(lead.id)}
+                onToggle={() => toggle(lead.id)}
               />
             </motion.div>
           ))}
         </div>
       ) : (
-        <LeadTable leads={leads} />
+        <LeadTable
+          leads={leads}
+          selectable={canBulkAssign}
+          selected={selected}
+          onToggle={toggle}
+          allSelected={allSelected}
+          onToggleAll={toggleAll}
+        />
       )}
 
       <LeadDialog
@@ -243,6 +339,60 @@ export function LeadsClient() {
         description="This permanently removes the lead and all of its meetings, briefs, feedback and proposals."
         pending={remove.isPending}
       />
+
+      {/* Bulk action bar. Fixed to the bottom so it stays reachable while
+          scrolling a long list; safe-area padding keeps it above the iOS home
+          indicator. The spacer below stops it covering the last row. */}
+      {canBulkAssign && selected.size > 0 && <div aria-hidden className="h-36 sm:h-20" />}
+      <AnimatePresence>
+        {canBulkAssign && selected.size > 0 && (
+          <motion.div
+            initial={{ y: 24, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 24, opacity: 0 }}
+            transition={{ type: "spring", stiffness: 420, damping: 34 }}
+            className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
+          >
+            <div className="mx-auto flex max-w-3xl flex-col gap-2 rounded-2xl border border-border bg-background/95 p-3 shadow-2xl backdrop-blur sm:flex-row sm:items-center sm:gap-3">
+              <div className="flex items-center justify-between gap-2 sm:justify-start">
+                <span className="text-sm font-semibold">
+                  {selected.size} lead{selected.size === 1 ? "" : "s"} selected
+                </span>
+                <button
+                  onClick={() => setSelected(new Set())}
+                  aria-label="Clear selection"
+                  className="flex size-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:size-8"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+              <div className="flex flex-1 items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <Select
+                    value={assignTo}
+                    onChange={(e) => setAssignTo(e.target.value)}
+                    aria-label="Assign selected leads to"
+                    className="h-11 sm:h-9"
+                  >
+                    <option value="">Assign to…</option>
+                    {meta?.salespeople.map((p) => (
+                      <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>
+                    ))}
+                  </Select>
+                </div>
+                <Button
+                  onClick={() => bulkAssign.mutate()}
+                  disabled={!assignTo || bulkAssign.isPending}
+                  className="h-11 shrink-0 sm:h-9"
+                >
+                  <UserCheck className="size-4" />
+                  {bulkAssign.isPending ? "Assigning…" : "Assign"}
+                </Button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -254,17 +404,39 @@ function LeadDetailCard({
   onDelete,
   canEdit,
   canDelete,
+  selectable = false,
+  selected = false,
+  onToggle,
 }: {
   lead: LeadListItem;
   onEdit: () => void;
   onDelete: () => void;
   canEdit: boolean;
   canDelete: boolean;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggle?: () => void;
 }) {
   return (
-    <Card className="flex h-full flex-col p-5">
+    <Card
+      className={`flex h-full flex-col p-5 transition-shadow ${
+        selected ? "ring-2 ring-primary ring-offset-1 ring-offset-background" : ""
+      }`}
+    >
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+        {selectable && (
+          // Generous label so the checkbox is a 44px target on touch screens.
+          <label className="-m-2.5 mr-0 flex size-11 shrink-0 cursor-pointer items-center justify-center">
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={onToggle}
+              aria-label={`Select ${lead.companyName}`}
+              className="size-[18px] cursor-pointer accent-primary"
+            />
+          </label>
+        )}
+        <div className="min-w-0 flex-1">
           <Link
             href={`/sales/leads/${lead.id}`}
             className="truncate font-semibold hover:text-primary hover:underline"
@@ -369,7 +541,21 @@ function LeadDetailCard({
   );
 }
 
-function LeadTable({ leads }: { leads: LeadListItem[] }) {
+function LeadTable({
+  leads,
+  selectable = false,
+  selected,
+  onToggle,
+  allSelected = false,
+  onToggleAll,
+}: {
+  leads: LeadListItem[];
+  selectable?: boolean;
+  selected?: Set<string>;
+  onToggle?: (id: string) => void;
+  allSelected?: boolean;
+  onToggleAll?: () => void;
+}) {
   return (
     // The wrapper scrolls, not the page — wide tables must never push the body
     // into horizontal scroll on a phone.
@@ -377,6 +563,19 @@ function LeadTable({ leads }: { leads: LeadListItem[] }) {
       <table className="w-full min-w-[860px] text-sm">
         <thead className="border-b border-border bg-secondary/40 text-left">
           <tr className="text-xs uppercase tracking-wider text-muted-foreground">
+            {selectable && (
+              <th className="w-10 py-1 pl-2">
+                <label className="flex size-11 cursor-pointer items-center justify-center">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={onToggleAll}
+                    aria-label="Select all leads"
+                    className="size-4 cursor-pointer accent-primary"
+                  />
+                </label>
+              </th>
+            )}
             <th className="px-4 py-2.5 font-semibold">Company</th>
             <th className="px-4 py-2.5 font-semibold">Contact</th>
             <th className="px-4 py-2.5 font-semibold">Stage</th>
@@ -388,7 +587,25 @@ function LeadTable({ leads }: { leads: LeadListItem[] }) {
         </thead>
         <tbody>
           {leads.map((lead) => (
-            <tr key={lead.id} className="border-b border-border last:border-0 hover:bg-accent/40">
+            <tr
+              key={lead.id}
+              className={`border-b border-border last:border-0 hover:bg-accent/40 ${
+                selected?.has(lead.id) ? "bg-primary/5" : ""
+              }`}
+            >
+              {selectable && (
+                <td className="w-10 py-1 pl-2">
+                  <label className="flex size-11 cursor-pointer items-center justify-center">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selected?.has(lead.id))}
+                      onChange={() => onToggle?.(lead.id)}
+                      aria-label={`Select ${lead.companyName}`}
+                      className="size-4 cursor-pointer accent-primary"
+                    />
+                  </label>
+                </td>
+              )}
               <td className="px-4 py-2.5">
                 <Link href={`/sales/leads/${lead.id}`} className="font-medium hover:text-primary hover:underline">
                   {lead.companyName}

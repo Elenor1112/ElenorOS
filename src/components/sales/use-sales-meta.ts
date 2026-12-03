@@ -16,6 +16,11 @@ export type SalesMeta = {
     id: string; firstName: string; lastName: string;
     avatarUrl: string | null; jobTitle: string | null;
   }[];
+  /** Inactive users who still own leads — owner filter only, never assignable. */
+  formerOwners: {
+    id: string; firstName: string; lastName: string;
+    avatarUrl: string | null; jobTitle: string | null; leadCount: number;
+  }[];
   users: {
     id: string; firstName: string; lastName: string;
     avatarUrl: string | null; jobTitle: string | null;

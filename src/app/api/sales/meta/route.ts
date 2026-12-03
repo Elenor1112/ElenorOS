@@ -18,7 +18,7 @@ export async function GET() {
     const visibility = leadVisibilityFilter(user);
     const scope = salesScope(user);
 
-    const [salespeople, activeUsers, clients, leads, tagRows] = await Promise.all([
+    const [salespeople, activeUsers, clients, leads, tagRows, formerOwners] = await Promise.all([
       // Candidate lead owners: anyone who can work the pipeline. Resolved by
       // PERMISSION, not by role key, so a per-user grant is enough to appear
       // here without a code change.
@@ -57,6 +57,19 @@ export async function GET() {
         take: 300,
       }),
       db.lead.findMany({ where: visibility, select: { tags: true }, take: 500 }),
+      // People no longer active who still own leads (e.g. a deactivated
+      // salesperson), so the owner filter can find their leads and a manager
+      // can hand them on in bulk. Only for full-scope viewers.
+      scope.kind === "all"
+        ? db.user.findMany({
+            where: { status: { not: "ACTIVE" }, ownedLeads: { some: {} } },
+            select: {
+              id: true, firstName: true, lastName: true, avatarUrl: true, jobTitle: true,
+              _count: { select: { ownedLeads: true } },
+            },
+            orderBy: [{ firstName: "asc" }],
+          })
+        : Promise.resolve([]),
     ]);
 
     // Distinct tags for the filter dropdown. Done in memory over the scoped set
@@ -66,6 +79,7 @@ export async function GET() {
 
     return NextResponse.json({
       salespeople,
+      formerOwners: formerOwners.map(({ _count, ...p }) => ({ ...p, leadCount: _count.ownedLeads })),
       users: activeUsers,
       clients,
       leads,
